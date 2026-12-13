@@ -247,7 +247,7 @@ def run_monitoring_cycle(
             "urls_scanned": int(len(weekly_batch)),
             "phishing_detected": int(phishing_count),
             "active_campaigns": int(len(unique_campaigns)),
-            "novel_campaigns": int(len(novel_count)),
+            "novel_campaigns": int(novel_count if isinstance(novel_count, int) else len(novel_count)),
             "evaluated_samples": eval_output["evaluated_samples"],
         },
     )
