@@ -9,7 +9,7 @@ from src.ingestion.metadata import (
 )
 from src.ingestion.phishtank import run_phishtank_ingestion
 from src.ingestion.openphish import run_openphish_ingestion
-
+from src.ingestion.tranco import run_tranco_ingestion
 
 def _process_source(metadata, source, runner):
     """Run one source and update only that source's metadata."""
@@ -66,6 +66,7 @@ def main():
     ingestion_runners = {
         "phishtank": run_phishtank_ingestion,
         "openphish": run_openphish_ingestion,
+        "tranco": run_tranco_ingestion,
     }
 
     for source, runner in ingestion_runners.items():

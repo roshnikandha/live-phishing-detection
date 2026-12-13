@@ -15,6 +15,20 @@ from src.ingestion.main import main
 
 
 # ==========================================
+# HELPER: MOCK UNCHANGED SOURCE
+# ==========================================
+
+def mock_unchanged_source(source):
+    return {
+        "source": source,
+        "status": "unchanged",
+        "etag": None,
+        "records": None,
+        "snapshot_path": None,
+    }
+
+
+# ==========================================
 # TEST 1: COMPLETE PIPELINE — UNCHANGED FEED
 # ==========================================
 
@@ -44,13 +58,10 @@ def test_integration_unchanged():
             raw_dir,
         ), patch(
             "src.ingestion.main.run_openphish_ingestion",
-            return_value={
-                "source": "openphish",
-                "status": "unchanged",
-                "etag": None,
-                "records": None,
-                "snapshot_path": None,
-            },
+            return_value=mock_unchanged_source("openphish"),
+        ), patch(
+            "src.ingestion.main.run_tranco_ingestion",
+            return_value=mock_unchanged_source("tranco"),
         ):
 
             save_metadata(metadata)
@@ -160,13 +171,10 @@ def test_integration_updated():
             raw_dir,
         ), patch(
             "src.ingestion.main.run_openphish_ingestion",
-            return_value={
-                "source": "openphish",
-                "status": "unchanged",
-                "etag": None,
-                "records": None,
-                "snapshot_path": None,
-            },
+            return_value=mock_unchanged_source("openphish"),
+        ), patch(
+            "src.ingestion.main.run_tranco_ingestion",
+            return_value=mock_unchanged_source("tranco"),
         ):
 
             save_metadata(metadata)

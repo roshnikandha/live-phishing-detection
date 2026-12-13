@@ -21,3 +21,6 @@ data/metadata/
 
 # Local editor settings
 .vscode/
+# Generated ingestion data
+data/raw/
+data/master/

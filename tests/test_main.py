@@ -5,13 +5,23 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch, Mock
 
-from src.config import INGESTION_METADATA_FILE
 from src.ingestion.metadata import (
     DEFAULT_METADATA,
     load_metadata,
     save_metadata
 )
 from src.ingestion.main import main
+
+
+def mock_unchanged_source(source):
+    """Return a simulated unchanged-feed result."""
+    return {
+        "source": source,
+        "status": "unchanged",
+        "etag": None,
+        "records": None,
+        "snapshot_path": None
+    }
 
 
 def test_unchanged_feed():
@@ -51,7 +61,13 @@ def test_unchanged_feed():
             with patch(
                 "src.ingestion.main.run_phishtank_ingestion",
                 return_value=mock_result
-            ) as mock_ingestion:
+            ) as mock_ingestion, patch(
+                "src.ingestion.main.run_openphish_ingestion",
+                return_value=mock_unchanged_source("openphish")
+            ), patch(
+                "src.ingestion.main.run_tranco_ingestion",
+                return_value=mock_unchanged_source("tranco")
+            ):
 
                 main()
 
@@ -80,8 +96,9 @@ def test_unchanged_feed():
                 != "2026-11-01T10:00:00+00:00"
             )
 
-            print("304 TEST PASSED: Only last_checked_at was updated.")
-
+            print(
+                "304 TEST PASSED: Only last_checked_at was updated."
+            )
 
 
 def test_updated_feed():
@@ -143,6 +160,12 @@ def test_updated_feed():
             # Save initial metadata
             save_metadata(metadata)
 
+            # Simulate snapshot creation for this test
+            test_raw_dir.mkdir(parents=True, exist_ok=True)
+
+            snapshot_path = test_raw_dir / "test_snapshot.json"
+            snapshot_path.write_bytes(sample_content)
+
             with patch(
                 "src.ingestion.main.run_phishtank_ingestion",
                 return_value={
@@ -150,17 +173,15 @@ def test_updated_feed():
                     "status": "updated",
                     "etag": "new-test-etag",
                     "records": sample_records,
-                    "snapshot_path": test_raw_dir / "test_snapshot.json"
+                    "snapshot_path": snapshot_path
                 }
-            ) as mock_ingestion:
-
-                # Simulate snapshot creation for this test
-                test_raw_dir.mkdir(parents=True, exist_ok=True)
-
-                snapshot_path = test_raw_dir / "test_snapshot.json"
-                snapshot_path.write_bytes(sample_content)
-
-                mock_ingestion.return_value["snapshot_path"] = snapshot_path
+            ) as mock_ingestion, patch(
+                "src.ingestion.main.run_openphish_ingestion",
+                return_value=mock_unchanged_source("openphish")
+            ), patch(
+                "src.ingestion.main.run_tranco_ingestion",
+                return_value=mock_unchanged_source("tranco")
+            ):
 
                 main()
 
@@ -197,13 +218,12 @@ def test_updated_feed():
 
             assert saved_records == sample_records
 
-            print("200 TEST PASSED: Updated feed metadata and snapshot verified.")
-
-
-
+            print(
+                "200 TEST PASSED: Updated feed metadata and snapshot verified."
+            )
 
 
 if __name__ == "__main__":
     test_unchanged_feed()
     test_updated_feed()
-    print("\nAll main pipeline  scenario checks passed!")
+    print("\nAll main pipeline scenario checks passed!")

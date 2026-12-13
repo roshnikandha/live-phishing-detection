@@ -49,6 +49,16 @@ OPENPHISH_FEED_URL = (
 OPENPHISH_RAW_DIR = RAW_DATA_DIR / "openphish"
 
 # ==========================================
+# TRANCO CONFIGURATION
+# ==========================================
+
+TRANCO_LATEST_API_URL = (
+    "https://tranco-list.eu/api/lists/date/latest"
+)
+
+TRANCO_RAW_DIR = RAW_DATA_DIR / "tranco"
+
+# ==========================================
 # HTTP CONFIGURATION
 # ==========================================
 
