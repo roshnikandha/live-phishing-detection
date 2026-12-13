@@ -37,7 +37,16 @@ PHISHTANK_MASTER_FILE = (
 INGESTION_METADATA_FILE = (
     METADATA_DIR / "ingestion_state.json"
 )
+# ==========================================
+# OPENPHISH CONFIGURATION
+# ==========================================
 
+OPENPHISH_FEED_URL = (
+    "https://raw.githubusercontent.com/"
+    "openphish/public_feed/refs/heads/main/feed.txt"
+)
+
+OPENPHISH_RAW_DIR = RAW_DATA_DIR / "openphish"
 
 # ==========================================
 # HTTP CONFIGURATION

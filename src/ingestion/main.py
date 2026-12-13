@@ -5,45 +5,26 @@ from src.ingestion.metadata import (
     load_metadata,
     save_metadata,
     get_source_metadata,
-    update_source_metadata
+    update_source_metadata,
 )
-
 from src.ingestion.phishtank import run_phishtank_ingestion
+from src.ingestion.openphish import run_openphish_ingestion
 
 
-# ==========================================
-# 1. RUN PHISHTANK PIPELINE
-# ==========================================
+def _process_source(metadata, source, runner):
+    """Run one source and update only that source's metadata."""
 
-def main():
+    source_metadata = get_source_metadata(metadata, source)
+    saved_etag = source_metadata["etag"]
 
-    print("\nStarting PhishTank ingestion...\n")
+    print(f"\nStarting {source.title()} ingestion...\n")
 
-    # Load existing metadata
-    metadata = load_metadata()
-
-    # Retrieve previous PhishTank metadata
-    phishtank_metadata = get_source_metadata(
-        metadata,
-        "phishtank"
-    )
-
-    # Get previously stored ETag
-    saved_etag = phishtank_metadata["etag"]
-
-    # Run PhishTank ingestion
-    result = run_phishtank_ingestion(saved_etag)
-
-    # Generate current UTC timestamp
+    result = runner(saved_etag)
     current_time = datetime.now(timezone.utc).isoformat()
-
-    # ==========================================
-    # 2. UPDATE METADATA BASED ON INGESTION STATUS
-    # ==========================================
 
     if result["status"] == "unchanged":
 
-        print("PhishTank feed has not changed.")
+        print(f"{source.title()} feed has not changed.")
 
         updates = {
             "last_checked_at": current_time
@@ -51,41 +32,55 @@ def main():
 
     elif result["status"] == "updated":
 
-        print("New PhishTank feed downloaded successfully.")
+        snapshot_path = result["snapshot_path"]
+        records = result["records"]
+
+        print(f"New {source.title()} feed downloaded successfully.")
+        print(f"Records received: {len(records)}")
+        print(f"Snapshot saved: {snapshot_path}")
 
         updates = {
             "etag": result["etag"],
             "last_checked_at": current_time,
             "last_successful_fetch_at": current_time,
-            "last_snapshot": result["snapshot_path"].name
+            "last_snapshot": snapshot_path.name,
         }
-
-        print(f"Records received: {len(result['records'])}")
-        print(f"Snapshot saved: {result['snapshot_path']}")
 
     else:
         raise ValueError(
-            f"Unknown ingestion status: {result['status']}"
+            f"Unknown ingestion status from {source}: "
+            f"{result['status']}"
         )
 
-    # ==========================================
-    # 3. SAVE UPDATED METADATA
-    # ==========================================
+    update_source_metadata(metadata, source, updates)
 
-    update_source_metadata(
-        metadata,
-        "phishtank",
-        updates
-    )
+    return result
+
+
+def main():
+    """Run ingestion for all configured feeds and persist their metadata."""
+
+    metadata = load_metadata()
+    results = {}
+
+    ingestion_runners = {
+        "phishtank": run_phishtank_ingestion,
+        "openphish": run_openphish_ingestion,
+    }
+
+    for source, runner in ingestion_runners.items():
+        results[source] = _process_source(
+            metadata,
+            source,
+            runner
+        )
 
     save_metadata(metadata)
 
-    print("\nPhishTank ingestion process completed.\n")
+    print("\nAll configured ingestion processes completed.\n")
 
+    return results
 
-# ==========================================
-# ENTRY POINT
-# ==========================================
 
 if __name__ == "__main__":
     main()

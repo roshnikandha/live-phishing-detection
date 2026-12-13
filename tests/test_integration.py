@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from src.ingestion.metadata import (
     DEFAULT_METADATA,
     save_metadata,
-    load_metadata
+    load_metadata,
 )
 
 from src.ingestion.main import main
@@ -33,15 +33,24 @@ def test_integration_unchanged():
             "etag": "old-test-etag",
             "last_checked_at": "2026-11-01T10:00:00+00:00",
             "last_successful_fetch_at": "2026-11-01T09:00:00+00:00",
-            "last_snapshot": "old_snapshot.json"
+            "last_snapshot": "old_snapshot.json",
         }
 
         with patch(
             "src.ingestion.metadata.INGESTION_METADATA_FILE",
-            metadata_file
+            metadata_file,
         ), patch(
             "src.ingestion.phishtank.PHISHTANK_RAW_DIR",
-            raw_dir
+            raw_dir,
+        ), patch(
+            "src.ingestion.main.run_openphish_ingestion",
+            return_value={
+                "source": "openphish",
+                "status": "unchanged",
+                "etag": None,
+                "records": None,
+                "snapshot_path": None,
+            },
         ):
 
             save_metadata(metadata)
@@ -51,9 +60,9 @@ def test_integration_unchanged():
 
             with patch(
                 "src.ingestion.phishtank.requests.head",
-                return_value=mock_head_response
+                return_value=mock_head_response,
             ) as mock_head, patch(
-                "src.ingestion.phishtank.requests.get"
+                "src.ingestion.phishtank.requests.get",
             ) as mock_get:
 
                 # Run the actual main pipeline
@@ -88,7 +97,10 @@ def test_integration_unchanged():
             # No new snapshot directory should be created
             assert not raw_dir.exists()
 
-            print("INTEGRATION TEST 1 PASSED: Unchanged feed workflow.")
+            print(
+                "INTEGRATION TEST 1 PASSED: "
+                "Unchanged feed workflow."
+            )
 
 
 # ==========================================
@@ -110,19 +122,19 @@ def test_integration_updated():
             "etag": "old-test-etag",
             "last_checked_at": "2026-11-01T10:00:00+00:00",
             "last_successful_fetch_at": "2026-11-01T09:00:00+00:00",
-            "last_snapshot": "old_snapshot.json"
+            "last_snapshot": "old_snapshot.json",
         }
 
         # Prepare a small sample feed
         sample_records = [
             {
                 "phish_id": 12345,
-                "url": "https://example-test.com"
+                "url": "https://example-test.com",
             },
             {
                 "phish_id": 12346,
-                "url": "https://another-test.com"
-            }
+                "url": "https://another-test.com",
+            },
         ]
 
         sample_content = json.dumps(sample_records).encode("utf-8")
@@ -136,26 +148,35 @@ def test_integration_updated():
         mock_get_response.status_code = 200
         mock_get_response.content = sample_content
         mock_get_response.headers = {
-            "ETag": "new-test-etag"
+            "ETag": "new-test-etag",
         }
         mock_get_response.json.return_value = sample_records
 
         with patch(
             "src.ingestion.metadata.INGESTION_METADATA_FILE",
-            metadata_file
+            metadata_file,
         ), patch(
             "src.ingestion.phishtank.PHISHTANK_RAW_DIR",
-            raw_dir
+            raw_dir,
+        ), patch(
+            "src.ingestion.main.run_openphish_ingestion",
+            return_value={
+                "source": "openphish",
+                "status": "unchanged",
+                "etag": None,
+                "records": None,
+                "snapshot_path": None,
+            },
         ):
 
             save_metadata(metadata)
 
             with patch(
                 "src.ingestion.phishtank.requests.head",
-                return_value=mock_head_response
+                return_value=mock_head_response,
             ) as mock_head, patch(
                 "src.ingestion.phishtank.requests.get",
-                return_value=mock_get_response
+                return_value=mock_get_response,
             ) as mock_get:
 
                 # Run the actual main pipeline
@@ -197,7 +218,10 @@ def test_integration_updated():
                 != "2026-11-01T09:00:00+00:00"
             )
 
-            print("INTEGRATION TEST 2 PASSED: Updated feed workflow.")
+            print(
+                "INTEGRATION TEST 2 PASSED: "
+                "Updated feed workflow."
+            )
 
 
 # ==========================================
