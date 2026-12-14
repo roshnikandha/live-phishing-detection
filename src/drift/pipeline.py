@@ -1,5 +1,6 @@
 
 import json
+import hashlib
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -200,3 +201,93 @@ class DriftPipeline:
 
     def get_history(self):
         return self.detector.get_history()
+
+
+    def save_state(self, state_path):
+        if not self.detector.is_fitted:
+            return
+
+        state_path = Path(state_path)
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+
+        state = {
+            "model_version": self.model_version,
+            "baseline_hash": hashlib.sha256(
+                self.baseline_path.read_bytes()
+            ).hexdigest(),
+            "embedding_dim": self.embedding_dim,
+            "window_size": WINDOW_SIZE,
+            "threshold": self.detector.threshold,
+            "required_windows": self.detector.required_windows,
+            "vector_buffer": self.vector_buffer,
+            "confidence_buffer": self.confidence_buffer,
+            "window_count": self.window_count,
+            "latest_result": self.latest_result,
+            "drift_counter": self.detector.drift_counter,
+            "retraining_pending": self.detector.retraining_pending,
+            "history": self.detector.get_history()
+        }
+
+        temporary_path = state_path.with_suffix(".tmp")
+
+        with temporary_path.open("w", encoding="utf-8") as f:
+            json.dump(state, f, allow_nan=False)
+
+        temporary_path.replace(state_path)
+
+    def load_state(self, state_path):
+        state_path = Path(state_path)
+
+        if not state_path.exists():
+            return False
+
+        if not self.detector.is_fitted:
+            raise RuntimeError("Baseline must be loaded first.")
+
+        with state_path.open(encoding="utf-8") as f:
+            state = json.load(f)
+
+        if state["model_version"] != self.model_version:
+            raise ValueError("Drift state model version mismatch.")
+
+        baseline_hash = hashlib.sha256(
+            self.baseline_path.read_bytes()
+        ).hexdigest()
+
+        if state["baseline_hash"] != baseline_hash:
+            raise ValueError("Drift state baseline mismatch.")
+
+        if state["embedding_dim"] != self.embedding_dim:
+            raise ValueError("Drift state embedding mismatch.")
+
+        if (
+            state["window_size"] != WINDOW_SIZE
+            or state["threshold"] != self.detector.threshold
+            or state["required_windows"] != self.detector.required_windows
+        ):
+            raise ValueError("Drift configuration mismatch.")
+
+        vectors = state["vector_buffer"]
+        confidences = state["confidence_buffer"]
+
+        if len(vectors) != len(confidences):
+            raise ValueError("Invalid saved buffer lengths.")
+
+        if len(vectors) >= WINDOW_SIZE:
+            raise ValueError("Invalid saved buffer size.")
+
+        self._extract_inputs([
+            {"embedding": v, "confidence": c}
+            for v, c in zip(vectors, confidences)
+        ])
+
+        self.vector_buffer = vectors
+        self.confidence_buffer = confidences
+        self.window_count = state["window_count"]
+        self.latest_result = state["latest_result"]
+
+        self.detector.drift_counter = state["drift_counter"]
+        self.detector.retraining_pending = state["retraining_pending"]
+        self.detector.history = state["history"]
+
+        return True
