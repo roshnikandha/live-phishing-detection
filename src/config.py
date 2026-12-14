@@ -59,8 +59,18 @@ TRANCO_LATEST_API_URL = (
 TRANCO_RAW_DIR = RAW_DATA_DIR / "tranco"
 
 # ==========================================
+# CONSOLIDATION CONFIGURATION
+# ==========================================
+
+CONSOLIDATED_DATA_FILE = (
+    PROCESSED_DATA_DIR / "consolidated_urls.csv"
+)
+
+# ==========================================
 # HTTP CONFIGURATION
 # ==========================================
+
+
 
 USER_AGENT = "LivePhishingDetection/1.0"
 
