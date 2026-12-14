@@ -1,92 +1,157 @@
 import math
 import re
 from collections import Counter
-from urllib.parse import urlsplit
+
+import tldextract
 
 
-SUSPICIOUS_KEYWORDS = [
-    "login",
-    "verify",
-    "account",
-    "secure",
-    "update",
-    "password",
-    "banking",
-    "signin",
-    "confirm",
-    "wallet",
+# Avoid network requests for the Public Suffix List.
+ext = tldextract.TLDExtract(
+    suffix_list_urls=(),
+    include_psl_private_domains=True
+)
+
+
+# Suspicious keywords used in the notebook
+KEYWORDS = [
+    "login", "signin", "secure", "account", "update", "verify",
+    "confirm", "password", "bank", "paypal", "support", "billing",
+    "wallet", "webmail", "invoice", "service", "security", "auth",
+    "recover", "unlock"
 ]
 
 
-def extract_url_features(url: str) -> dict:
-    """
-    Extract generic numerical features from a URL.
+# IP address pattern used in the notebook
+IP_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 
-    Note:
-    This is a generic feature set and is not yet confirmed
-    to match the teammate's baseline model's 35 features.
-    """
-    if not isinstance(url, str):
-        raise TypeError("URL must be a string")
 
-    url = url.strip()
+# Calculate Shannon entropy
+def entropy(s):
+    if not s:
+        return 0.0
 
-    parsed = urlsplit(url if "://" in url else "//" + url)
+    n = len(s)
 
-    hostname = parsed.hostname or ""
-    path = parsed.path or ""
-    query = parsed.query or ""
-    full_url = url
+    return -sum(
+        (v / n) * math.log2(v / n)
+        for v in Counter(s).values()
+    )
 
-    # Character counts
-    char_counts = Counter(full_url)
 
-    # Shannon entropy
-    entropy = 0.0
-    if full_url:
-        length = len(full_url)
-        entropy = -sum(
-            (count / length) * math.log2(count / length)
-            for count in char_counts.values()
+# Cache extracted hostname components
+_ext_cache = {}
+
+
+def split_host(host):
+    if host not in _ext_cache:
+        r = ext(host)
+
+        _ext_cache[host] = (
+            r.subdomain,
+            r.domain,
+            r.suffix
         )
 
+    return _ext_cache[host]
+
+
+# Extract features from a cleaned URL
+def extract_url_features(url: str) -> dict:
+    canon = url
+
+    # Extract hostname from the cleaned URL
+    m = re.search(r"[/?#]", canon)
+
+    host = canon[:m.start()] if m else canon
+
+    # Extract path and query
+    tail = canon[m.start():] if m else ""
+
+    path, _, query = tail.partition("?")
+
+    # Extract domain components
+    sub, dom, suf = split_host(host)
+
+    # Check whether hostname is an IP address
+    is_ip = bool(IP_RE.match(host))
+
+    labels = host.split(".")
+
+    # URL character counts
+    n = max(len(canon), 1)
+
+    n_dig = sum(c.isdigit() for c in canon)
+    n_let = sum(c.isalpha() for c in canon)
+
+    n_spec = len(canon) - n_dig - n_let
+
+    # Host character counts
+    hd = sum(c.isdigit() for c in host)
+
     features = {
-        "url_length": len(full_url),
-        "hostname_length": len(hostname),
-        "path_length": len(path),
-        "query_length": len(query),
-        "count_dots": full_url.count("."),
-        "count_hyphens": full_url.count("-"),
-        "count_underscores": full_url.count("_"),
-        "count_slashes": full_url.count("/"),
-        "count_question_marks": full_url.count("?"),
-        "count_equal_signs": full_url.count("="),
-        "count_at_symbols": full_url.count("@"),
-        "count_ampersands": full_url.count("&"),
-        "count_digits": sum(c.isdigit() for c in full_url),
-        "count_letters": sum(c.isalpha() for c in full_url),
-        "count_percent": full_url.count("%"),
-        "count_hash": full_url.count("#"),
-        "count_colons": full_url.count(":"),
-        "count_semicolons": full_url.count(";"),
-        "count_brackets": full_url.count("[") + full_url.count("]"),
-        "count_subdomains": max(hostname.count(".") - 1, 0),
-        "has_ip_address": int(
-            bool(re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", hostname))
+        "len_url": len(canon),
+        "len_host": len(host),
+        "len_path": len(path),
+        "len_query": len(query),
+
+        "n_labels": len(labels),
+
+        "n_subdomains": (
+            0
+            if (is_ip or not suf)
+            else (len(sub.split(".")) if sub else 0)
         ),
-        "has_https": int(url.lower().startswith("https://")),
-        "has_http": int(url.lower().startswith("http://")),
-        "has_port": int(parsed.port is not None),
-        "has_query": int(bool(query)),
-        "has_fragment": int(bool(parsed.fragment)),
-        "has_at_symbol": int("@" in full_url),
-        "has_double_slash_in_path": int("//" in path),
-        "has_hyphen_in_hostname": int("-" in hostname),
-        "suspicious_keyword_count": sum(
-            keyword in full_url.lower()
-            for keyword in SUSPICIOUS_KEYWORDS
+
+        "len_reg_domain": len(dom),
+        "tld_len": len(suf),
+        "longest_label": max(len(x) for x in labels),
+
+        "is_ip": int(is_ip),
+
+        "n_hyphen_host": host.count("-"),
+        "n_digit_host": hd,
+
+        "digit_ratio_host": hd / max(len(host), 1),
+
+        "entropy_host": entropy(host),
+
+        "path_depth": path.count("/"),
+        "n_dot_path": path.count("."),
+
+        "n_digit_url": n_dig,
+        "digit_ratio_url": n_dig / n,
+
+        "letter_ratio_url": n_let / n,
+
+        "n_special": n_spec,
+        "special_ratio": n_spec / n,
+
+        "n_hyphen_url": canon.count("-"),
+        "n_underscore": canon.count("_"),
+        "n_equals": canon.count("="),
+        "n_qmark": canon.count("?"),
+        "n_amp": canon.count("&"),
+        "n_at": canon.count("@"),
+        "n_percent": canon.count("%"),
+
+        "has_double_slash_path": int("//" in path),
+
+        "entropy_url": entropy(canon),
+        "entropy_path": entropy(path),
+
+        "n_keywords": sum(
+            canon.count(k) for k in KEYWORDS
         ),
-        "url_entropy": entropy,
+
+        "has_keyword_host": int(
+            any(k in host for k in KEYWORDS)
+        ),
+
+        "ends_php": int(path.endswith(".php")),
+
+        "ends_html": int(
+            path.endswith((".html", ".htm"))
+        ),
     }
 
     return features
