@@ -17,8 +17,9 @@ if str(ROOT_DIR) not in sys.path:
 
 from src.dashboard.components import (
     DEFAULT_STORAGE_DIR,
-    run_monitoring_cycle,
     _load_real_model_services,
+    get_strictly_verified_records,
+    run_monitoring_cycle,
 )
 from src.dashboard.pages import overview, model_monitoring, campaigns
 
@@ -31,13 +32,14 @@ st.set_page_config(
 
 class _LocalTestModelAdapter:
     """
-    Fallback RandomForest adapter used only when PhishingModelService
-    is not yet merged into src/models/.
+    Demo fallback RandomForest adapter used only when PhishingModelService
+    is not yet available in src/models/. Explicitly flagged with is_demo = True.
     """
 
     def __init__(self, seed: int = 42, adaptive: bool = False):
         from sklearn.ensemble import RandomForestClassifier
 
+        self.is_demo = True
         self.adaptive = adaptive
         rng = np.random.default_rng(seed)
         X_legit = rng.normal(loc=0.2, scale=0.35, size=(120, 35))
@@ -68,39 +70,51 @@ class _LocalTestModelAdapter:
         return results
 
     def selective_finetune(self, verified_batch: pd.DataFrame):
-        if verified_batch.empty:
+        clean_batch = get_strictly_verified_records(verified_batch)
+        if clean_batch.empty:
             return
-        X_new = np.vstack(verified_batch["features"].tolist())
-        y_new = [1 if str(v).lower() in {"phishing", "1", "true"} else 0 for v in verified_batch["label"]]
+        X_new = np.vstack(clean_batch["features"].tolist())
+        y_new = [1 if str(v).lower() in {"phishing", "1", "true"} else 0 for v in clean_batch["label"]]
         if len(set(y_new)) >= 2:
             self.clf.fit(X_new, y_new)
 
 
 def _generate_sample_weekly_batch(week_num: int, n_samples: int = 40) -> pd.DataFrame:
-    """Create a realistic sample batch matching the team's Integration Contract."""
+    """
+    Create a synthetic demo batch matching the team's Integration Contract,
+    including verified ground-truth records and unverified Tranco candidates.
+    """
     rng = np.random.default_rng(100 + week_num)
     shift = 0.0 if week_num <= 2 else 0.45 * (week_num - 2)
 
     records = []
     for i in range(n_samples):
-        is_phish = i % 2 == 0
-        if is_phish:
+        if i >= n_samples - 4:
+            feats = rng.normal(loc=0.22, scale=0.35, size=35)
+            source = "Tranco"
+            url = f"https://www.unverified-candidate-{week_num}-{i}.org/index"
+            label = "benign_candidate"
+            label_verified = False
+        elif i % 2 == 0:
             feats = rng.normal(loc=0.75 + shift, scale=0.35, size=35)
             source = "PhishTank" if i % 4 == 0 else "OpenPhish"
             tld = "xyz" if week_num >= 3 else "tk"
             url = f"http://secure-login-verify-{week_num}-{i}.paypa1-alert.{tld}/auth/update.php"
             label = "phishing"
+            label_verified = True
         else:
             feats = rng.normal(loc=0.20, scale=0.35, size=35)
             source = "Tranco"
             url = f"https://www.trusted-site-{i}.org/home"
             label = "legitimate"
+            label_verified = True
 
         records.append({
             "url": url,
             "source": source,
             "first_seen": f"2026-12-{(week_num % 28) + 1:02d}T10:00:00Z",
             "label": label,
+            "label_verified": label_verified,
             "features": feats.tolist(),
         })
     return pd.DataFrame(records)
@@ -122,6 +136,7 @@ def _get_models():
 
 def main():
     frozen_model, adaptive_model = _get_models()
+    using_real_model = bool(st.session_state.get("using_real_model", False))
 
     with st.sidebar:
         st.header("Navigation")
@@ -133,17 +148,18 @@ def main():
         st.divider()
         st.header("Pipeline Controls")
 
-        if st.session_state.get("using_real_model"):
-            st.success("Connected to real PhishingModelService")
+        if using_real_model:
+            st.success("LIVE MODEL READY — Connected to `PhishingModelService`")
         else:
             st.warning(
-                "Using local RandomForest adapter (real `src/models` PhishingModelService not found yet)."
+                "DEMO MODE — Real `src/models` `PhishingModelService` not found; "
+                "using synthetic RandomForest fallback."
             )
 
         if "cycle_count" not in st.session_state:
             st.session_state["cycle_count"] = 0
 
-        if st.button("▶️ Run Monitoring Cycle (Sample Batch)", use_container_width=True):
+        if st.button("▶️ Run Demo Monitoring Cycle (Synthetic Batch)", use_container_width=True):
             st.session_state["cycle_count"] += 1
             wk = st.session_state["cycle_count"]
             sample_df = _generate_sample_weekly_batch(week_num=wk)
@@ -152,20 +168,32 @@ def main():
                 week_id=f"Week {wk}",
                 frozen_model=frozen_model,
                 adaptive_model=adaptive_model,
+                is_demo=True,
                 storage_dir=DEFAULT_STORAGE_DIR,
             )
-            st.success(
-                f"Completed {result['week_id']} | Drift: {result['drift']['drift_score']:.3f} | "
-                f"Retrained: {result['drift']['retraining_triggered']}"
+            st.info(
+                f"[DEMO] Completed {result['week_id']} | Drift: {result['drift']['drift_score']:.3f} | "
+                f"Retrained: {result['drift']['retraining_triggered']} | "
+                f"Eval Samples: {result['evaluation']['evaluated_samples']} "
+                f"({result['evaluation']['evaluation_split']})"
             )
 
         if st.button("🗑️ Reset Stored Dashboard Data", use_container_width=True):
-            for fname in ("weekly_results.json", "recent_scans.json", "campaign_results.json", "reference_stats.npz"):
+            artifact_names = (
+                "weekly_results.json",
+                "recent_scans.json",
+                "campaign_results.json",
+                "reference_stats.npz",
+                "reference_meta.json",
+                "demo_reference_stats.npz",
+                "demo_reference_meta.json",
+            )
+            for fname in artifact_names:
                 fpath = DEFAULT_STORAGE_DIR / fname
                 if fpath.exists():
                     fpath.unlink()
             st.session_state["cycle_count"] = 0
-            st.info("Cleared persisted monitoring results.")
+            st.info("Cleared persisted monitoring results and baseline metadata.")
             st.rerun()
 
     if selected_page == "Overview":
