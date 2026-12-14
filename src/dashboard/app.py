@@ -258,6 +258,12 @@ def main():
         if not is_demo:
             if real_service_ready:
                 st.success("Live Service: PhishingModelService connected")
+                if st.button("Run Live Scan", use_container_width=True):
+                    with st.spinner("Fetching live feeds and running inference..."):
+                        from live_pipeline import run_live_pipeline
+                        res = run_live_pipeline()
+                    st.success("Live scan completed")
+                    st.rerun()
             else:
                 st.error("Live Service Unavailable: `PhishingModelService` not found in `src/models/`.")
         else:
