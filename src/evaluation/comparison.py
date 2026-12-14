@@ -38,20 +38,32 @@ def _extract_predictions(model: Any, urls: List[str], features: Any) -> List[Any
     return list(preds)
 
 
+def _is_strictly_verified(value: Any) -> bool:
+    """Return True only for an explicit boolean True flag."""
+    return isinstance(value, (bool, np.bool_)) and bool(value)
+
+
 def _filter_verified_batch(weekly_batch: pd.DataFrame) -> pd.DataFrame:
     """
-    Keep only rows that have a valid ground-truth label.
-    Tranco domains without verified labels are NOT assumed to be confirmed legitimate.
+    Keep only rows that have an explicit verified ground-truth label.
+    Missing or False label_verified flags, and Tranco benign_candidate rows,
+    are excluded from evaluation.
     """
     if "label" not in weekly_batch.columns:
         raise ValueError("weekly_batch must contain a 'label' column for evaluation.")
 
+    if "label_verified" not in weekly_batch.columns:
+        return weekly_batch.iloc[0:0].copy()
+
     labeled = weekly_batch.dropna(subset=["label"]).copy()
+    if labeled.empty:
+        return labeled
 
-    if "label_verified" in labeled.columns:
-        labeled = labeled[labeled["label_verified"] == True].copy()
-
-    return labeled
+    is_verified = labeled["label_verified"].map(_is_strictly_verified).astype(bool)
+    not_candidate = labeled["label"].map(
+        lambda val: str(val).strip().lower() != "benign_candidate"
+    ).astype(bool)
+    return labeled[is_verified & not_candidate].copy()
 
 
 def evaluate_models(

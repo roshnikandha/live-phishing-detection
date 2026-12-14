@@ -2,25 +2,27 @@
 .env
 .env.*
 !.env.example
+
+# Virtual environments
 .venv/
+venv/
 
 # Python cache
 __pycache__/
 *.py[cod]
 
-# Local datasets and generated files
-data/raw/*
-data/processed/*
-outputs/*
+# Testing cache
+.pytest_cache/
 
-# OS and editor files
-.DS_Store
+# Local datasets and generated files
+data/raw/
+data/processed/*
+data/master/
+outputs/*
 
 # Local ingestion state
 data/metadata/
 
-# Local editor settings
+# OS and editor files
+.DS_Store
 .vscode/
-# Generated ingestion data
-data/raw/
-data/master/

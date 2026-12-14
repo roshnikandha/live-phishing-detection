@@ -6,3 +6,5 @@ scikit-learn
 plotly
 streamlit
 tldextract==5.4.0
+tensorflow==2.22.0
+matplotlib==3.8.2
